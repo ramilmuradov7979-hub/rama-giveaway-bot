@@ -187,14 +187,15 @@ def poll():
             _, d = tg("getUpdates", offset=offset, timeout=30)
             for upd in d.get("result", []):
                 offset = upd["update_id"] + 1
+              print("update:", list(upd.keys()), upd.get("message", {}).get("text"), flush=True)
                 if "message" in upd:
                     handle(upd["message"])
         except Exception as e:
-            print("poll error:", e); time.sleep(5)
+            print("poll error:", e, flush=True); time.sleep(5)
 
 if __name__ == "__main__":
     threading.Thread(target=lambda: ThreadingHTTPServer(
         ("0.0.0.0", int(os.environ.get("PORT", "8080"))), Callback).serve_forever(),
         daemon=True).start()
-    print("Bot running, mode:", CHECK_MODE)
+    print("Bot running, mode:", CHECK_MODE, flush=True)
     poll()
