@@ -187,7 +187,7 @@ def poll():
             _, d = tg("getUpdates", offset=offset, timeout=30)
             for upd in d.get("result", []):
                 offset = upd["update_id"] + 1
-              print("update:", list(upd.keys()), upd.get("message", {}).get("text"), flush=True)
+                  print("update:", list(upd.keys()), upd.get("message", {}).get("text"), flush=True)
                 if "message" in upd:
                     handle(upd["message"])
         except Exception as e:
