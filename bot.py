@@ -32,7 +32,7 @@ if not BASE and os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
     BASE = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"].strip().strip("/")
 if not BASE:
     raise SystemExit("Set PUBLIC_BASE_URL or generate a Railway public domain first")
-ADMIN_ID = int(os.environ.get("ADMIN_TELEGRAM_ID", "0"))
+ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_TELEGRAM_ID", "0").replace(";", ",").split(",") if x.strip().lstrip("-").isdigit()}
 CHECK_MODE = os.environ.get("CHECK_MODE", "follow")
 REDIRECT = BASE + "/twitch/callback"
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "participants.db"))
@@ -40,6 +40,7 @@ DB = sqlite3.connect(DB_PATH, check_same_thread=False)
 DB.execute("""CREATE TABLE IF NOT EXISTS participants(
   telegram_id INTEGER PRIMARY KEY, telegram_name TEXT, twitch_id TEXT UNIQUE,
   twitch_login TEXT, ticket INTEGER, entered_at INTEGER)""")
+DB.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
 DB.commit()
 _lock = threading.Lock()
 
@@ -159,21 +160,68 @@ def auth_url(telegram_id):
         "client_id": CLIENT_ID, "redirect_uri": REDIRECT, "response_type": "code",
         "scope": scopes, "state": sign_state(telegram_id), "force_verify": "true"})
 
+def setting(key, default=""):
+    row = DB.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row[0] if row else default
+
+def set_setting(key, value):
+    DB.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    DB.commit()
+
+def giveaway_text():
+    prize = setting("prize", "325 UC × 3 победителя")
+    date = setting("date", "дата будет объявлена")
+    custom = setting("text")
+    if custom:
+        return custom
+    return (f"🎁 Розыгрыш для подписчиков Twitch-канала YoutubeRama!\n"
+            f"Приз: {prize}\nИтоги: {date}\n\n"
+            "Нажми кнопку, войди в свой Twitch — бот сам проверит подписку. Скриншоты не нужны.")
+
+ADMIN_HELP = ("Админские команды:\n"
+    "/admin — эта справка\n"
+    "/setprize 325 UC × 3 — изменить приз\n"
+    "/setdate 25 декабря в 20:00 — изменить дату итогов\n"
+    "/settext Текст — свой текст розыгрыша целиком\n"
+    "/resettext — вернуть стандартный текст\n"
+    "/list — список участников\n"
+    "/draw 3 — выбрать 3 победителей\n"
+    "/clear — очистить список участников (новый розыгрыш)\n"
+    "/myid — показать свой Telegram ID")
+
 def handle(msg):
     chat_id, text = msg["chat"]["id"], (msg.get("text") or "").strip()
     if text.startswith("/myid"):
-        send(chat_id, f"Твой Telegram ID: {chat_id}\nВпиши его в Railway как ADMIN_TELEGRAM_ID и перезапусти сервис.")
+        send(chat_id, f"Твой Telegram ID: {chat_id}")
     elif text.startswith("/start"):
-        send(chat_id, "Розыгрыш для подписчиков Twitch-канала.\n"
-                      "Нажми кнопку, войди в свой Twitch — бот сам проверит подписку. "
-                      "Скриншоты не нужны.",
+        send(chat_id, giveaway_text(),
              {"inline_keyboard": [[{"text": "Проверить подписку Twitch",
                                      "url": auth_url(chat_id)}]]})
-    elif chat_id == ADMIN_ID and text.startswith("/list"):
+    elif chat_id in ADMIN_IDS and text.startswith("/admin"):
+        send(chat_id, ADMIN_HELP)
+    elif chat_id in ADMIN_IDS and text.startswith("/setprize"):
+        value = text[len("/setprize"):].strip()
+        if value: set_setting("prize", value); send(chat_id, f"Приз изменён: {value}")
+        else: send(chat_id, "Напиши так: /setprize 325 UC × 3")
+    elif chat_id in ADMIN_IDS and text.startswith("/setdate"):
+        value = text[len("/setdate"):].strip()
+        if value: set_setting("date", value); send(chat_id, f"Дата изменена: {value}")
+        else: send(chat_id, "Напиши так: /setdate 25 декабря в 20:00")
+    elif chat_id in ADMIN_IDS and text.startswith("/settext"):
+        value = text[len("/settext"):].strip()
+        if value: set_setting("text", value); send(chat_id, "Текст розыгрыша изменён.")
+        else: send(chat_id, "Напиши так: /settext Твой текст розыгрыша")
+    elif chat_id in ADMIN_IDS and text.startswith("/resettext"):
+        DB.execute("DELETE FROM settings WHERE key='text'"); DB.commit()
+        send(chat_id, "Вернул стандартный текст.")
+    elif chat_id in ADMIN_IDS and text.startswith("/clear"):
+        DB.execute("DELETE FROM participants"); DB.commit()
+        send(chat_id, "Список участников очищен. Можно начинать новый розыгрыш.")
+    elif chat_id in ADMIN_IDS and text.startswith("/list"):
         rows = DB.execute("SELECT ticket,twitch_login FROM participants ORDER BY ticket").fetchall()
         send(chat_id, f"Участников: {len(rows)}\n" +
              "\n".join(f"{t}. {l}" for t, l in rows) if rows else "Пока никого.")
-    elif chat_id == ADMIN_ID and text.startswith("/draw"):
+    elif chat_id in ADMIN_IDS and text.startswith("/draw"):
         n = int(text.split()[1]) if len(text.split()) > 1 else 1
         rows = DB.execute("SELECT ticket,twitch_login,telegram_id FROM participants").fetchall()
         winners = secrets.SystemRandom().sample(rows, min(n, len(rows))) if rows else []
@@ -187,15 +235,14 @@ def poll():
             _, d = tg("getUpdates", offset=offset, timeout=30)
             for upd in d.get("result", []):
                 offset = upd["update_id"] + 1
-                print("update:", list(upd.keys()), upd.get("message", {}).get("text"), flush=True)
                 if "message" in upd:
                     handle(upd["message"])
         except Exception as e:
-            print("poll error:", e, flush=True); time.sleep(5)
+            print("poll error:", e); time.sleep(5)
 
 if __name__ == "__main__":
     threading.Thread(target=lambda: ThreadingHTTPServer(
         ("0.0.0.0", int(os.environ.get("PORT", "8080"))), Callback).serve_forever(),
         daemon=True).start()
-    print("Bot running, mode:", CHECK_MODE, flush=True)
+    print("Bot running, mode:", CHECK_MODE)
     poll()
