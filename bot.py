@@ -34,6 +34,7 @@ if not BASE:
     raise SystemExit("Set PUBLIC_BASE_URL or generate a Railway public domain first")
 ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_TELEGRAM_ID", "0").replace(";", ",").split(",") if x.strip().lstrip("-").isdigit()}
 CHECK_MODE = os.environ.get("CHECK_MODE", "follow")
+TG_CHANNEL = os.environ.get("TELEGRAM_CHANNEL", "@YoutubeRama7pubg")  # empty = no Telegram check
 REDIRECT = BASE + "/twitch/callback"
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "participants.db"))
 DB = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -189,11 +190,22 @@ ADMIN_HELP = ("Админские команды:\n"
     "/clear — очистить список участников (новый розыгрыш)\n"
     "/myid — показать свой Telegram ID")
 
+def telegram_subscribed(user_id):
+    if not TG_CHANNEL:
+        return True
+    _, d = tg("getChatMember", chat_id=TG_CHANNEL, user_id=user_id)
+    return d.get("result", {}).get("status") in ("member", "administrator", "creator")
+
 def handle(msg):
     chat_id, text = msg["chat"]["id"], (msg.get("text") or "").strip()
     if text.startswith("/myid"):
         send(chat_id, f"Твой Telegram ID: {chat_id}")
     elif text.startswith("/start"):
+        if not telegram_subscribed(chat_id):
+            send(chat_id, f"Сначала подпишись на Telegram-канал {TG_CHANNEL}, потом нажми /start ещё раз.",
+                 {"inline_keyboard": [[{"text": "Открыть Telegram-канал",
+                                         "url": "https://t.me/" + TG_CHANNEL.lstrip("@")}]]})
+            return
         send(chat_id, giveaway_text(),
              {"inline_keyboard": [[{"text": "Проверить подписку Twitch",
                                      "url": auth_url(chat_id)}]]})
