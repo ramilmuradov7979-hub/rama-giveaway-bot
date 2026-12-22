@@ -248,10 +248,10 @@ def handle(msg):
                                          "url": "https://t.me/Youtuberama1_bot?start=join"}]]}
         photo = setting("photo")
         if photo:
-            _, d = tg("sendPhoto", chat_id=TG_CHANNELS[0], photo=photo, caption=post[:1024],
+            _, d = tg("sendPhoto", chat_id=TG_CHANNELS[0], photo=photo, caption=post[:1024], parse_mode="HTML",
                       reply_markup=markup)
         else:
-            _, d = tg("sendMessage", chat_id=TG_CHANNELS[0], text=post, reply_markup=markup)
+            _, d = tg("sendMessage", chat_id=TG_CHANNELS[0], text=post, parse_mode="HTML", reply_markup=markup)
         send(chat_id, "Пост опубликован в канале с кнопкой «Участвовать здесь»." if d.get("ok")
              else "Не получилось опубликовать. Проверь, что бот админ канала с правом публикации.")
     elif chat_id in ADMIN_IDS and text.startswith("/setpost"):
