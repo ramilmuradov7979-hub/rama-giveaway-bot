@@ -188,6 +188,7 @@ ADMIN_HELP = ("Админские команды:\n"
     "/list — список участников\n"
     "/draw 3 — выбрать 3 победителей\n"
     "/clear — очистить список участников (новый розыгрыш)\n"
+    "/post — опубликовать пост розыгрыша в канале с кнопкой «Участвовать здесь»\n"
     "/myid — показать свой Telegram ID")
 
 def missing_channels(user_id):
@@ -237,6 +238,17 @@ def handle(msg):
         rows = DB.execute("SELECT ticket,twitch_login FROM participants ORDER BY ticket").fetchall()
         send(chat_id, f"Участников: {len(rows)}\n" +
              "\n".join(f"{t}. {l}" for t, l in rows) if rows else "Пока никого.")
+    elif chat_id in ADMIN_IDS and text.startswith("/post"):
+        post = setting("post") or giveaway_text()
+        _, d = tg("sendMessage", chat_id=TG_CHANNELS[0], text=post,
+                  reply_markup={"inline_keyboard": [[{"text": "Участвовать здесь",
+                                                       "url": "https://t.me/Youtuberama1_bot?start=join"}]]})
+        send(chat_id, "Пост опубликован в канале с кнопкой «Участвовать здесь»." if d.get("ok")
+             else "Не получилось опубликовать. Проверь, что бот админ канала с правом публикации.")
+    elif chat_id in ADMIN_IDS and text.startswith("/setpost"):
+        value = text[len("/setpost"):].strip()
+        if value: set_setting("post", value); send(chat_id, "Текст поста сохранён. Опубликовать: /post")
+        else: send(chat_id, "Напиши так: /setpost Текст поста целиком")
     elif chat_id in ADMIN_IDS and text.startswith("/draw"):
         n = int(text.split()[1]) if len(text.split()) > 1 else 1
         rows = DB.execute("SELECT ticket,twitch_login,telegram_id FROM participants").fetchall()
