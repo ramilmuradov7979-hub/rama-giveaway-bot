@@ -201,6 +201,10 @@ def missing_channels(user_id):
 
 def handle(msg):
     chat_id, text = msg["chat"]["id"], (msg.get("text") or "").strip()
+    if chat_id in ADMIN_IDS and msg.get("photo"):
+        set_setting("photo", msg["photo"][-1]["file_id"])
+        send(chat_id, "Баннер сохранён. Теперь /post опубликует пост с баннером сверху.")
+        return
     if text.startswith("/myid"):
         send(chat_id, f"Твой Telegram ID: {chat_id}")
     elif text.startswith("/start"):
@@ -240,9 +244,14 @@ def handle(msg):
              "\n".join(f"{t}. {l}" for t, l in rows) if rows else "Пока никого.")
     elif chat_id in ADMIN_IDS and text.startswith("/post"):
         post = setting("post") or giveaway_text()
-        _, d = tg("sendMessage", chat_id=TG_CHANNELS[0], text=post,
-                  reply_markup={"inline_keyboard": [[{"text": "Участвовать здесь",
-                                                       "url": "https://t.me/Youtuberama1_bot?start=join"}]]})
+        markup = {"inline_keyboard": [[{"text": "Участвовать здесь",
+                                         "url": "https://t.me/Youtuberama1_bot?start=join"}]]}
+        photo = setting("photo")
+        if photo:
+            _, d = tg("sendPhoto", chat_id=TG_CHANNELS[0], photo=photo, caption=post[:1024],
+                      reply_markup=markup)
+        else:
+            _, d = tg("sendMessage", chat_id=TG_CHANNELS[0], text=post, reply_markup=markup)
         send(chat_id, "Пост опубликован в канале с кнопкой «Участвовать здесь»." if d.get("ok")
              else "Не получилось опубликовать. Проверь, что бот админ канала с правом публикации.")
     elif chat_id in ADMIN_IDS and text.startswith("/setpost"):
