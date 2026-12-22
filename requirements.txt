@@ -1,1 +1,2 @@
 # No external dependencies: Python standard library only.
+# redeploy final bot (banner + hidden HTML links)
